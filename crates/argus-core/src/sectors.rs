@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use argus_types::{DailyClose, ScaledPrice};
 use jiff::civil::Date;
 use serde::Serialize;
@@ -134,6 +136,85 @@ impl Badge {
             Self::Lagging
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SectorMetrics {
+    pub returns: Returns,
+    pub relative: RelativeReturns,
+    pub quadrant: Quadrant,
+    pub rel_quadrant: Quadrant,
+    pub badge: Badge,
+}
+
+impl SectorMetrics {
+    fn new(returns: Returns, benchmark: Returns) -> Self {
+        let relative = returns.relative_to(benchmark);
+
+        Self {
+            returns,
+            relative,
+            quadrant: returns.quadrant(),
+            rel_quadrant: relative.quadrant(),
+            badge: returns.badge(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SectorRow {
+    pub symbol: &'static str,
+    pub metrics: Option<SectorMetrics>,
+}
+
+impl SectorRow {
+    fn sort_key(&self) -> f64 {
+        self.metrics
+            .map_or(f64::NEG_INFINITY, |metrics| metrics.returns.return_1d_pct)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SectorRanking {
+    pub as_of: Date,
+    pub benchmark: Returns,
+    pub rows: Vec<SectorRow>,
+    pub available_count: usize,
+    pub breadth_outperforming_spy: usize,
+}
+
+pub fn rank_sectors(closes_by_symbol: &HashMap<String, Vec<DailyClose>>) -> Option<SectorRanking> {
+    let spy = closes_by_symbol.get(BENCHMARK_SYMBOL)?;
+    let window = SessionWindow::from_benchmark(spy)?;
+    let benchmark = Returns::in_window(spy, &window)?;
+
+    let mut rows: Vec<SectorRow> = SECTOR_SYMBOLS
+        .iter()
+        .map(|&symbol| SectorRow {
+            symbol,
+            metrics: closes_by_symbol
+                .get(symbol)
+                .and_then(|closes| Returns::in_window(closes, &window))
+                .map(|returns| SectorMetrics::new(returns, benchmark)),
+        })
+        .collect();
+
+    // stable sort: missing rows sink to the bottom in canonical symbol order
+    rows.sort_by(|a, b| b.sort_key().total_cmp(&a.sort_key()));
+
+    let available: Vec<SectorMetrics> = rows.iter().filter_map(|row| row.metrics).collect();
+    let breadth_outperforming_spy = available
+        .iter()
+        .filter(|metrics| metrics.relative.rel_1d_pp > 0.0)
+        .count();
+
+    Some(SectorRanking {
+        as_of: window.reference,
+        benchmark,
+        available_count: available.len(),
+        breadth_outperforming_spy,
+        rows,
+    })
 }
 
 fn pct_change(from: ScaledPrice, to: ScaledPrice) -> Option<f64> {
@@ -302,5 +383,82 @@ mod tests {
     fn labels_serialize_in_upper_case() {
         assert_eq!(serde_json::to_value(Quadrant::Uptrend).unwrap(), "UPTREND");
         assert_eq!(serde_json::to_value(Badge::Declining).unwrap(), "DECLINING");
+    }
+
+    fn market(last_closes: &[(&str, f64)]) -> HashMap<String, Vec<DailyClose>> {
+        let flat_then = |last| closes(day(1), &[100.0, 100.0, 100.0, 100.0, 100.0, last]);
+
+        let mut market = HashMap::from([(BENCHMARK_SYMBOL.to_string(), flat_then(101.0))]);
+        for &(symbol, last) in last_closes {
+            market.insert(symbol.to_string(), flat_then(last));
+        }
+        market
+    }
+
+    const MOCKUP_CLOSES: [(&str, f64); 11] = [
+        ("XLF", 99.84),
+        ("XLP", 100.12),
+        ("XLV", 100.15),
+        ("XLU", 100.28),
+        ("XLRE", 100.62),
+        ("XLE", 101.48),
+        ("XLC", 101.72),
+        ("XLI", 101.75),
+        ("XLB", 101.89),
+        ("XLY", 101.96),
+        ("XLK", 102.79),
+    ];
+
+    #[test]
+    fn ranks_by_one_day_return_and_counts_breadth() {
+        let ranking = rank_sectors(&market(&MOCKUP_CLOSES)).unwrap();
+        let order: Vec<&str> = ranking.rows.iter().map(|row| row.symbol).collect();
+
+        assert_eq!(
+            order,
+            [
+                "XLK", "XLY", "XLB", "XLI", "XLC", "XLE", "XLRE", "XLU", "XLV", "XLP", "XLF"
+            ]
+        );
+        assert_eq!(ranking.as_of, day(6));
+        assert_close(ranking.benchmark.return_1d_pct, 1.0);
+        assert_eq!(ranking.available_count, 11);
+        assert_eq!(ranking.breadth_outperforming_spy, 6);
+    }
+
+    #[test]
+    fn missing_and_stale_sectors_do_not_break_ranking() {
+        let mut market = market(&MOCKUP_CLOSES);
+        market.remove("XLRE");
+        market.get_mut("XLU").unwrap().pop();
+
+        let ranking = rank_sectors(&market).unwrap();
+        let tail: Vec<(&str, bool)> = ranking.rows[9..]
+            .iter()
+            .map(|row| (row.symbol, row.metrics.is_none()))
+            .collect();
+
+        assert_eq!(tail, [("XLU", true), ("XLRE", true)]);
+        assert_eq!(ranking.available_count, 9);
+        assert_eq!(ranking.breadth_outperforming_spy, 6);
+    }
+
+    #[test]
+    fn ranking_needs_the_benchmark() {
+        let mut market = market(&MOCKUP_CLOSES);
+        market.remove(BENCHMARK_SYMBOL);
+
+        assert_eq!(rank_sectors(&market), None);
+    }
+
+    #[test]
+    fn metrics_carry_both_quadrants_and_badge() {
+        let ranking = rank_sectors(&market(&[("XLK", 102.79)])).unwrap();
+        let xlk = ranking.rows[0].metrics.unwrap();
+
+        assert_close(xlk.relative.rel_1d_pp, 1.79);
+        assert_eq!(xlk.quadrant, Quadrant::Uptrend);
+        assert_eq!(xlk.rel_quadrant, Quadrant::Uptrend);
+        assert_eq!(xlk.badge, Badge::Leading);
     }
 }
