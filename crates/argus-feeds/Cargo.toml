@@ -1,0 +1,12 @@
+[package]
+name = "argus-feeds"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+jiff.workspace = true
+serde.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
