@@ -1,5 +1,6 @@
 use argus_types::{DailyClose, ScaledPrice};
 use jiff::civil::Date;
+use serde::Serialize;
 
 pub const BENCHMARK_SYMBOL: &str = "SPY";
 
@@ -70,6 +71,69 @@ impl Returns {
             rel_5d_pp: self.return_5d_pct - benchmark.return_5d_pct,
         }
     }
+
+    pub fn quadrant(self) -> Quadrant {
+        Quadrant::classify(self.return_1d_pct, self.return_5d_pct)
+    }
+
+    pub fn badge(self) -> Badge {
+        Badge::classify(self.return_1d_pct)
+    }
+}
+
+impl RelativeReturns {
+    pub fn quadrant(self) -> Quadrant {
+        Quadrant::classify(self.rel_1d_pp, self.rel_5d_pp)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Quadrant {
+    Uptrend,
+    Cooling,
+    Downtrend,
+    Relief,
+}
+
+impl Quadrant {
+    pub fn classify(one_day: f64, five_day: f64) -> Self {
+        match (one_day >= 0.0, five_day >= 0.0) {
+            (true, true) => Self::Uptrend,
+            (false, true) => Self::Cooling,
+            (false, false) => Self::Downtrend,
+            (true, false) => Self::Relief,
+        }
+    }
+}
+
+const BADGE_STRONG_PCT: f64 = 1.0;
+const BADGE_MILD_PCT: f64 = 0.5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Badge {
+    Leading,
+    Advancing,
+    Flat,
+    Declining,
+    Lagging,
+}
+
+impl Badge {
+    pub fn classify(return_1d_pct: f64) -> Self {
+        if return_1d_pct >= BADGE_STRONG_PCT {
+            Self::Leading
+        } else if return_1d_pct >= BADGE_MILD_PCT {
+            Self::Advancing
+        } else if return_1d_pct > -BADGE_MILD_PCT {
+            Self::Flat
+        } else if return_1d_pct > -BADGE_STRONG_PCT {
+            Self::Declining
+        } else {
+            Self::Lagging
+        }
+    }
 }
 
 fn pct_change(from: ScaledPrice, to: ScaledPrice) -> Option<f64> {
@@ -77,7 +141,9 @@ fn pct_change(from: ScaledPrice, to: ScaledPrice) -> Option<f64> {
         return None;
     }
 
-    Some((to.raw() as f64 / from.raw() as f64 - 1.0) * 100.0)
+    // a single rounding step keeps exact moves like +0.50% exact at badge thresholds
+    let change = (i128::from(to.raw()) - i128::from(from.raw())) * 100;
+    Some(change as f64 / from.raw() as f64)
 }
 
 #[cfg(test)]
@@ -178,5 +244,63 @@ mod tests {
         let window = SessionWindow::from_benchmark(&bars).unwrap();
 
         assert_eq!(Returns::in_window(&bars, &window), None);
+    }
+
+    #[test]
+    fn exact_price_moves_land_exactly_on_thresholds() {
+        let price = |value| ScaledPrice::from_f64(value).unwrap();
+
+        assert_eq!(pct_change(price(100.0), price(100.5)), Some(0.5));
+        assert_eq!(pct_change(price(100.0), price(99.0)), Some(-1.0));
+        assert_eq!(Badge::classify(0.5), Badge::Advancing);
+    }
+
+    #[test]
+    fn quadrants_match_mockup_corners() {
+        assert_eq!(Quadrant::classify(1.89, 5.5), Quadrant::Uptrend);
+        assert_eq!(Quadrant::classify(-0.16, 4.2), Quadrant::Cooling);
+        assert_eq!(Quadrant::classify(-1.0, -2.0), Quadrant::Downtrend);
+        assert_eq!(Quadrant::classify(2.79, -0.5), Quadrant::Relief);
+        assert_eq!(Quadrant::classify(0.0, 0.0), Quadrant::Uptrend);
+    }
+
+    #[test]
+    fn relative_quadrant_can_differ_from_absolute() {
+        let sector = Returns {
+            return_1d_pct: 0.3,
+            return_5d_pct: 2.0,
+        };
+        let spy = Returns {
+            return_1d_pct: 0.5,
+            return_5d_pct: 1.0,
+        };
+
+        assert_eq!(sector.quadrant(), Quadrant::Uptrend);
+        assert_eq!(sector.relative_to(spy).quadrant(), Quadrant::Cooling);
+    }
+
+    #[test]
+    fn badges_follow_approved_thresholds() {
+        let cases = [
+            (2.79, Badge::Leading),
+            (1.0, Badge::Leading),
+            (0.62, Badge::Advancing),
+            (0.28, Badge::Flat),
+            (-0.16, Badge::Flat),
+            (-0.5, Badge::Declining),
+            (-0.99, Badge::Declining),
+            (-1.0, Badge::Lagging),
+            (-3.0, Badge::Lagging),
+        ];
+
+        for (return_1d_pct, expected) in cases {
+            assert_eq!(Badge::classify(return_1d_pct), expected, "{return_1d_pct}");
+        }
+    }
+
+    #[test]
+    fn labels_serialize_in_upper_case() {
+        assert_eq!(serde_json::to_value(Quadrant::Uptrend).unwrap(), "UPTREND");
+        assert_eq!(serde_json::to_value(Badge::Declining).unwrap(), "DECLINING");
     }
 }
