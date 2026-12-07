@@ -1,5 +1,13 @@
+use jiff::civil::Date;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ScaledPrice(i64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DailyClose {
+    pub date: Date,
+    pub close: ScaledPrice,
+}
 
 impl ScaledPrice {
     pub const SCALE: i64 = 1_000_000;

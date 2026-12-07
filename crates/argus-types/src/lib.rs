@@ -2,4 +2,4 @@ mod meta;
 mod price;
 
 pub use meta::{DataMeta, DataMode, Frequency};
-pub use price::ScaledPrice;
+pub use price::{DailyClose, ScaledPrice};
