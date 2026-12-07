@@ -1,0 +1,7 @@
+[package]
+name = "argus-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+argus-types = { path = "../argus-types" }

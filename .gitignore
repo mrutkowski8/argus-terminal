@@ -1,0 +1,12 @@
+/temp/
+/target/
+/.argus/
+/frontend/dist/
+node_modules/
+output/
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
