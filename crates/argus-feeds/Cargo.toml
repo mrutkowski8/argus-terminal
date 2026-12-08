@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 jiff.workspace = true
+rss.workspace = true
 serde.workspace = true
 url.workspace = true
 
