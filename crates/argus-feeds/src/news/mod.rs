@@ -11,6 +11,24 @@ pub enum NewsCategory {
     Global,
 }
 
+impl NewsCategory {
+    pub const ALL: [Self; 3] = [Self::UsMacro, Self::Sector, Self::Global];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UsMacro => "us_macro",
+            Self::Sector => "sector",
+            Self::Global => "global",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|category| category.as_str() == name)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct FetchedNews {
     pub url: String,

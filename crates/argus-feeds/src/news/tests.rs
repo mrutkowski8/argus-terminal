@@ -19,6 +19,25 @@ fn unknown_category_is_rejected() {
 }
 
 #[test]
+fn text_names_match_json_names() {
+    for category in NewsCategory::ALL {
+        assert_eq!(
+            serde_json::to_value(category).unwrap(),
+            json!(category.as_str())
+        );
+    }
+}
+
+#[test]
+fn parse_reads_back_every_name() {
+    for category in NewsCategory::ALL {
+        assert_eq!(NewsCategory::parse(category.as_str()), Some(category));
+    }
+    assert_eq!(NewsCategory::parse("crypto"), None);
+    assert_eq!(NewsCategory::parse("US_MACRO"), None);
+}
+
+#[test]
 fn errors_explain_the_reason() {
     let messages = [
         FeedError::Network("connection refused".to_string()),
