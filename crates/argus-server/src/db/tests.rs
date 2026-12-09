@@ -347,3 +347,119 @@ fn item_serializes_to_contract_shape() {
         })
     );
 }
+
+const FED: &str = "Federal Reserve Board";
+const BEA: &str = "U.S. Bureau of Economic Analysis";
+const FORBIDDEN: &str = "server answered with http status 403";
+
+fn status_of(db: &Database, source: &str) -> FeedStatus {
+    db.feed_statuses()
+        .unwrap()
+        .into_iter()
+        .find(|status| status.source == source)
+        .unwrap()
+}
+
+#[test]
+fn feeds_without_attempts_have_no_status() {
+    assert!(memory_db().feed_statuses().unwrap().is_empty());
+}
+
+#[test]
+fn success_records_attempt_and_success_time() {
+    let db = memory_db();
+
+    db.record_feed_success(FED, timestamp(T1)).unwrap();
+
+    assert_eq!(
+        db.feed_statuses().unwrap(),
+        vec![FeedStatus {
+            source: FED.to_string(),
+            last_attempt_at: timestamp(T1),
+            last_success_at: Some(timestamp(T1)),
+            last_error: None,
+        }]
+    );
+}
+
+#[test]
+fn failure_keeps_the_last_success() {
+    let db = memory_db();
+
+    db.record_feed_success(FED, timestamp(T1)).unwrap();
+    db.record_feed_failure(FED, FORBIDDEN, timestamp(T2))
+        .unwrap();
+
+    assert_eq!(
+        status_of(&db, FED),
+        FeedStatus {
+            source: FED.to_string(),
+            last_attempt_at: timestamp(T2),
+            last_success_at: Some(timestamp(T1)),
+            last_error: Some(FORBIDDEN.to_string()),
+        }
+    );
+}
+
+#[test]
+fn failure_before_any_success_has_no_success_time() {
+    let db = memory_db();
+
+    db.record_feed_failure(BEA, FORBIDDEN, timestamp(T1))
+        .unwrap();
+
+    let status = status_of(&db, BEA);
+    assert_eq!(status.last_success_at, None);
+    assert_eq!(status.last_error.as_deref(), Some(FORBIDDEN));
+}
+
+#[test]
+fn success_after_failure_clears_the_error() {
+    let db = memory_db();
+
+    db.record_feed_failure(FED, FORBIDDEN, timestamp(T1))
+        .unwrap();
+    db.record_feed_success(FED, timestamp(T2)).unwrap();
+
+    let status = status_of(&db, FED);
+    assert_eq!(status.last_success_at, Some(timestamp(T2)));
+    assert_eq!(status.last_error, None);
+}
+
+#[test]
+fn statuses_are_kept_per_source_in_name_order() {
+    let db = memory_db();
+
+    db.record_feed_success(BEA, timestamp(T1)).unwrap();
+    db.record_feed_failure(FED, FORBIDDEN, timestamp(T1))
+        .unwrap();
+
+    let sources: Vec<_> = db
+        .feed_statuses()
+        .unwrap()
+        .into_iter()
+        .map(|status| status.source)
+        .collect();
+    assert_eq!(sources, [FED, BEA]);
+}
+
+#[test]
+fn feed_status_survives_reopen() {
+    let folder = scratch_folder("status");
+    let path = folder.join("terminal.sqlite3");
+
+    let db = Database::open(&path).unwrap();
+    db.record_feed_success(FED, timestamp(T1)).unwrap();
+    db.record_feed_failure(FED, FORBIDDEN, timestamp(T2))
+        .unwrap();
+    drop(db);
+
+    let reopened = Database::open(&path).unwrap();
+    assert_eq!(
+        status_of(&reopened, FED).last_success_at,
+        Some(timestamp(T1))
+    );
+
+    drop(reopened);
+    fs::remove_dir_all(&folder).unwrap();
+}

@@ -1,3 +1,3 @@
 mod db;
 
-pub use db::{DEFAULT_DB_PATH, Database, DbError, NewsItem};
+pub use db::{DEFAULT_DB_PATH, Database, DbError, FeedStatus, NewsItem};
