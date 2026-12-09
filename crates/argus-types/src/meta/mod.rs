@@ -28,7 +28,7 @@ pub struct DataMeta {
     pub source: String,
     pub mode: DataMode,
     pub frequency: Frequency,
-    pub observed_at: Timestamp,
+    pub observed_at: Option<Timestamp>,
     pub received_at: Timestamp,
     pub stale: bool,
     pub source_unavailable: bool,
