@@ -23,12 +23,22 @@ pub struct FetchedNews {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FeedError {
+    Network(String),
+    Timeout,
+    Status(u16),
+    TooLarge { limit_bytes: usize },
     Parse(String),
 }
 
 impl fmt::Display for FeedError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Network(reason) => write!(f, "network error: {reason}"),
+            Self::Timeout => write!(f, "request timed out"),
+            Self::Status(code) => write!(f, "server answered with http status {code}"),
+            Self::TooLarge { limit_bytes } => {
+                write!(f, "response is larger than {limit_bytes} bytes")
+            }
             Self::Parse(reason) => write!(f, "feed could not be parsed: {reason}"),
         }
     }
@@ -36,7 +46,7 @@ impl fmt::Display for FeedError {
 
 impl std::error::Error for FeedError {}
 
-pub trait NewsFeed {
+pub trait NewsFeed: Send + Sync {
     fn source(&self) -> &str;
     fn url(&self) -> &str;
     fn parse(&self, body: &[u8]) -> Result<Vec<FetchedNews>, FeedError>;

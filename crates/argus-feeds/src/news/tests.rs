@@ -19,11 +19,26 @@ fn unknown_category_is_rejected() {
 }
 
 #[test]
-fn parse_error_explains_the_reason() {
-    let error = FeedError::Parse("missing channel".to_string());
+fn errors_explain_the_reason() {
+    let messages = [
+        FeedError::Network("connection refused".to_string()),
+        FeedError::Timeout,
+        FeedError::Status(403),
+        FeedError::TooLarge {
+            limit_bytes: 2_097_152,
+        },
+        FeedError::Parse("missing channel".to_string()),
+    ]
+    .map(|error| error.to_string());
 
     assert_eq!(
-        error.to_string(),
-        "feed could not be parsed: missing channel"
+        messages,
+        [
+            "network error: connection refused",
+            "request timed out",
+            "server answered with http status 403",
+            "response is larger than 2097152 bytes",
+            "feed could not be parsed: missing channel",
+        ]
     );
 }
