@@ -54,6 +54,44 @@ impl ScaledPrice {
     pub fn to_f64(self) -> f64 {
         self.0 as f64 / Self::SCALE as f64
     }
+
+    // exact decimal text without floats, digits past the scale round half away from zero
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let (negative, unsigned) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text.strip_prefix('+').unwrap_or(text)),
+        };
+        let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+        let digits_only = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+        if (whole.is_empty() && fraction.is_empty())
+            || !digits_only(whole)
+            || !digits_only(fraction)
+        {
+            return None;
+        }
+
+        let mut raw: i64 = 0;
+        for digit in whole.bytes() {
+            raw = raw.checked_mul(10)?.checked_add(i64::from(digit - b'0'))?;
+        }
+        raw = raw.checked_mul(Self::SCALE)?;
+        let decimals = Self::SCALE.ilog10() as usize;
+        let mut place = Self::SCALE;
+        for digit in fraction.bytes().take(decimals) {
+            place /= 10;
+            raw = raw.checked_add(i64::from(digit - b'0') * place)?;
+        }
+        if fraction
+            .as_bytes()
+            .get(decimals)
+            .is_some_and(|digit| *digit >= b'5')
+        {
+            raw = raw.checked_add(1)?;
+        }
+
+        Some(Self(if negative { -raw } else { raw }))
+    }
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ fn package(parts: &[(&str, &str)]) -> Vec<u8> {
 }
 
 // text cells go through shared strings and numbers stay numeric, like excel exports
-fn workbook(rows: &[&[&str]]) -> Vec<u8> {
+pub(crate) fn workbook(rows: &[&[&str]]) -> Vec<u8> {
     let mut shared = String::new();
     let mut count = 0;
     let mut cells = String::new();

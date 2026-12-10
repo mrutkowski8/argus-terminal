@@ -16,6 +16,7 @@ dependencies = [
 name = "argus-feeds"
 version = "0.1.0"
 dependencies = [
+ "argus-types",
  "jiff",
  "quick-xml",
  "reqwest",

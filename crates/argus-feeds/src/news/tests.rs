@@ -47,6 +47,10 @@ fn errors_explain_the_reason() {
             limit_bytes: 2_097_152,
         },
         FeedError::Parse("missing channel".to_string()),
+        FeedError::Part {
+            name: "distributions file".to_string(),
+            error: Box::new(FeedError::Status(503)),
+        },
     ]
     .map(|error| error.to_string());
 
@@ -58,6 +62,7 @@ fn errors_explain_the_reason() {
             "server answered with http status 403",
             "response is larger than 2097152 bytes",
             "feed could not be parsed: missing channel",
+            "distributions file: server answered with http status 503",
         ]
     );
 }

@@ -46,6 +46,7 @@ pub enum FeedError {
     Status(u16),
     TooLarge { limit_bytes: usize },
     Parse(String),
+    Part { name: String, error: Box<FeedError> },
 }
 
 impl fmt::Display for FeedError {
@@ -58,6 +59,7 @@ impl fmt::Display for FeedError {
                 write!(f, "response is larger than {limit_bytes} bytes")
             }
             Self::Parse(reason) => write!(f, "feed could not be parsed: {reason}"),
+            Self::Part { name, error } => write!(f, "{name}: {error}"),
         }
     }
 }

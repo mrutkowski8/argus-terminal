@@ -4,6 +4,7 @@ use reqwest::Client;
 use reqwest::redirect::Policy;
 
 use crate::news::{FeedError, FetchedNews, NewsFeed};
+use crate::sectors::{SectorFeed, SectorQuery, SymbolHistory};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FetchLimits {
@@ -83,6 +84,19 @@ impl HttpFetcher {
     pub async fn fetch_news(&self, feed: &dyn NewsFeed) -> Result<Vec<FetchedNews>, FeedError> {
         let body = self.fetch(feed.url()).await?;
         feed.parse(&body)
+    }
+
+    pub async fn fetch_histories(
+        &self,
+        feed: &dyn SectorFeed,
+        query: &SectorQuery<'_>,
+    ) -> Vec<SymbolHistory> {
+        let mut bodies = Vec::new();
+        // one file at a time is gentle on the source, refreshes run in the background
+        for url in feed.urls(query) {
+            bodies.push(self.fetch(&url).await);
+        }
+        feed.parse(query, bodies)
     }
 }
 

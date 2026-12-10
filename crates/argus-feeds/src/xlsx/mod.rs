@@ -19,9 +19,9 @@ const WORKBOOK_PART: &str = "xl/workbook.xml";
 const WORKBOOK_RELATIONSHIPS_PART: &str = "xl/_rels/workbook.xml.rels";
 const SHARED_STRINGS_PART: &str = "xl/sharedStrings.xml";
 
-pub type Row = Vec<String>;
+pub(crate) type Row = Vec<String>;
 
-pub fn read_first_sheet(body: &[u8]) -> Result<Vec<Row>, FeedError> {
+pub(crate) fn read_first_sheet(body: &[u8]) -> Result<Vec<Row>, FeedError> {
     read_first_sheet_within(body, MAX_PART_BYTES)
 }
 
@@ -379,4 +379,4 @@ fn parse_error(reason: impl Into<String>) -> FeedError {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

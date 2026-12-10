@@ -3,6 +3,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use argus_types::{DailyClose, PriceHistory, ScaledPrice};
+use jiff::civil::date;
+
 use super::*;
 use crate::news::NewsCategory;
 use crate::rss_feed::RssFeed;
@@ -243,5 +246,87 @@ async fn fetch_news_passes_network_errors_through() {
     assert_eq!(
         plain_http_fetcher().fetch_news(&feed).await,
         Err(FeedError::Status(403))
+    );
+}
+
+// one close per body, priced at the number the body holds
+struct NumberFeed {
+    urls: Vec<String>,
+}
+
+impl SectorFeed for NumberFeed {
+    fn source(&self) -> &str {
+        "numbers"
+    }
+
+    fn urls(&self, _query: &SectorQuery<'_>) -> Vec<String> {
+        self.urls.clone()
+    }
+
+    fn parse(
+        &self,
+        query: &SectorQuery<'_>,
+        bodies: Vec<Result<Vec<u8>, FeedError>>,
+    ) -> Vec<SymbolHistory> {
+        query
+            .symbols
+            .iter()
+            .zip(bodies)
+            .map(|(symbol, body)| SymbolHistory {
+                symbol: symbol.to_string(),
+                history: body.map(|bytes| PriceHistory {
+                    closes: vec![DailyClose {
+                        date: date(2026, 12, 8),
+                        close: ScaledPrice::parse(&String::from_utf8_lossy(&bytes)).unwrap(),
+                    }],
+                    ..PriceHistory::default()
+                }),
+            })
+            .collect()
+    }
+}
+
+#[tokio::test]
+async fn fetch_histories_passes_bodies_in_url_order() {
+    let url = serve(|request| {
+        if request.starts_with("GET /first ") {
+            ok_with_length(b"1.5")
+        } else if request.starts_with("GET /second ") {
+            ok_with_length(b"2.5")
+        } else {
+            response("404 Not Found", "Content-Length: 0\r\n", b"")
+        }
+    })
+    .await;
+    let feed = NumberFeed {
+        urls: ["/second", "/missing", "/first"]
+            .map(|path| url.replace("/feed.xml", path))
+            .to_vec(),
+    };
+    let query = SectorQuery {
+        symbols: &["XLK", "XLF", "SPY"],
+        sessions: 30,
+    };
+
+    let histories = plain_http_fetcher().fetch_histories(&feed, &query).await;
+
+    let closes: Vec<_> = histories
+        .iter()
+        .map(|history| {
+            let result = history.history.as_ref();
+            (
+                history.symbol.as_str(),
+                result.map(|prices| prices.closes[0].close.raw()).ok(),
+                result.err().cloned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        closes,
+        [
+            ("XLK", Some(2_500_000), None),
+            ("XLF", None, Some(FeedError::Status(404))),
+            ("SPY", Some(1_500_000), None),
+        ]
     );
 }
