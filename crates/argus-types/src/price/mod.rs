@@ -9,6 +9,26 @@ pub struct DailyClose {
     pub close: ScaledPrice,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Distribution {
+    pub ex_date: Date,
+    pub amount: ScaledPrice,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Split {
+    pub date: Date,
+    pub shares_after: u32,
+    pub shares_before: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PriceHistory {
+    pub closes: Vec<DailyClose>,
+    pub distributions: Vec<Distribution>,
+    pub splits: Vec<Split>,
+}
+
 impl ScaledPrice {
     pub const SCALE: i64 = 1_000_000;
 
