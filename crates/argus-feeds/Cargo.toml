@@ -5,10 +5,12 @@ edition.workspace = true
 
 [dependencies]
 jiff.workspace = true
+quick-xml.workspace = true
 reqwest.workspace = true
 rss.workspace = true
 serde.workspace = true
 url.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
